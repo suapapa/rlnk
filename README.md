@@ -8,7 +8,7 @@ MongoDB backed URL shortener written in Rust.
 
 ## Requirements
 
-- Rust 1.90+
+- Rust 1.101+
 - MongoDB 8+ for local development, or Docker / Docker Compose
 
 ## Environment

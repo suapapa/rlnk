@@ -2,7 +2,7 @@
 
 use std::num::NonZeroUsize;
 
-use rand::{Rng, distr::Alphanumeric};
+use rand::{RngExt, distr::Alphanumeric};
 
 /// Stateless generator for URL-safe short hashes.
 #[derive(Clone, Debug)]
