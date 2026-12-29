@@ -106,7 +106,7 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           path: ${{ runner.temp }}/digests
-          pattern: digests-*
+          pattern: digests-linux-*
           merge-multiple: true
 
       - name: Log in to GitHub Container Registry
