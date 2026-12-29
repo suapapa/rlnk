@@ -227,4 +227,4 @@ Rust 서버에 내장되어 있던 SSR `/admin` UI를 별도의 React + Vite + T
 - React 19 + Vite + TypeScript + Tailwind CSS v4 + `oidc-client-ts` + `@phosphor-icons/react`.
 - 런타임 설정(`public/config.js`의 `window.__RLNK_CONFIG__`)과 `VITE_*` 폴백으로 단일 빌드 이미지를 여러 환경에서 재사용한다.
 - `ui-ux-pro-max` 디자인 시스템과 기존 `DESIGN.md`/`PRODUCT.md`를 조화시킨 다크/라이트 터미널 콘솔 스타일, KO/EN 전환, 링크 목록/검색/필터/정렬/페이지네이션/상세 드로어/생성 모달/삭제 확인 다이얼로그/시스템 메트릭 화면을 제공한다.
-- `docker-compose.yml`에서 Keycloak(`deploy/keycloak/rlnk-realm.json` 자동 임포트)과 `admin` 컨테이너를 함께 기동하고, `deploy/nginx.conf`에서 `/admin/`와 `/auth/`를 프록시한다.
+- `docker-compose.yml`은 MongoDB, `app1`, `app2`, `admin`, `proxy`(nginx)를 기동하며, 외부 Keycloak OIDC 설정은 `.env`를 통해 주입한다. `deploy/keycloak/rlnk-realm.json`은 외부 Keycloak 구성 참고용으로 유지한다.

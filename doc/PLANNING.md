@@ -36,5 +36,5 @@ Rust로 작성된 초소형 고성능 URL shortener 앱.
   - `KEYCLOAK_JWKS_URL`은 선택(미설정 시 `<issuer>/protocol/openid-connect/certs`), `KEYCLOAK_AUDIENCE`와 `KEYCLOAK_REQUIRED_ROLE`은 선택 클레임/역할 검증 값이다.
   - `KEYCLOAK_JWKS_CACHE_TTL_SECS`는 JWKS 캐시 만료 시간(초, 기본값 `300`)이다.
   - `CORS_ALLOWED_ORIGINS`는 분리된 프론트엔드 앱 등에서 허용할 origin 쉼표 구분 목록이다.
-  - 로컬 Docker Compose는 MongoDB, `app1`, `app2`, Keycloak(realm 자동 임포트), `admin` SPA, nginx 로드밸런서를 함께 구성한다.
+  - 로컬 Docker Compose는 MongoDB, `app1`, `app2`, `admin` SPA, nginx 로드밸런서를 함께 구성하고, Keycloak은 외부 인스턴스를 `.env`로 연동한다.
 

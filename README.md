@@ -55,7 +55,7 @@ Programmatic API calls continue to use `Authorization: Bearer <APP_KEY>`, and th
 
 ## Docker Compose
 
-Create a local `.env` file from `.env.sample`, then start the full stack (MongoDB, two `rlnk` replicas, Keycloak with auto-imported `rlnk` realm, standalone `admin` SPA, and nginx on port `8080`):
+Create a local `.env` file from `.env.sample`, configure your external Keycloak OIDC values (`KEYCLOAK_ISSUER_URL`, `KEYCLOAK_URL`, `KEYCLOAK_REALM`, `KEYCLOAK_CLIENT_ID`, `KEYCLOAK_AUDIENCE`, `KEYCLOAK_REQUIRED_ROLE`, and optional `KEYCLOAK_JWKS_URL`, `KEYCLOAK_JWKS_CACHE_TTL_SECS`, `CORS_ALLOWED_ORIGINS`), then start the stack (MongoDB, two `rlnk` replicas, standalone `admin` SPA, and nginx on port `8080`):
 
 ```sh
 cp .env.sample .env
@@ -63,10 +63,7 @@ docker compose up --build
 ```
 
 - Admin UI: `http://localhost:8080/admin/`
-- Keycloak console: `http://localhost:8080/auth/`
-- Dev realm login (from `deploy/keycloak/rlnk-realm.json`): username `admin`, password `admin` (role `rlnk-admin`)
-
-> For production, replace the development Keycloak realm, admin password, and `start-dev` command with a hardened HTTPS Keycloak deployment.
+- Reference realm export for configuring the external Keycloak: `deploy/keycloak/rlnk-realm.json`
 
 ## Load test
 
