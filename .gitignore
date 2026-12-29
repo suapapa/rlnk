@@ -16,9 +16,14 @@ perf.data.old
 # Local environment and secrets
 .env
 .env.*
+!.env.sample
 !.env.example
 !.env.*.example
 /.direnv/
+
+# Frontend build artifacts
+node_modules/
+admin/dist/
 
 # Logs and temporary files
 *.log

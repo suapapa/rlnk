@@ -3,27 +3,28 @@ use std::sync::{Arc, atomic::Ordering};
 use axum::{
     Json, Router,
     extract::{Path, Query, Request, State},
-    http::{HeaderMap, StatusCode, header},
+    http::{HeaderMap, HeaderValue, Method, StatusCode, header},
     middleware::Next,
     response::{IntoResponse, Redirect, Response},
     routing::{get, post},
 };
 use mongodb::bson::DateTime;
 use serde::Serialize;
-use tower_http::trace::TraceLayer;
+use tower_http::{cors::CorsLayer, trace::TraceLayer};
 
 use crate::{
     access_buffer::AccessBuffer,
-    auth::authorize,
+    auth::authorize_request,
     cache::AccessCache,
     config::AppConfig,
     error::AppError,
     hash::HashGenerator,
     metrics::AppMetrics,
     model::{
-        CreateLinkRequest, CreateLinkResponse, LinkDocument, LinkStatsResponse,
+        CreateLinkRequest, CreateLinkResponse, LinkDocument, LinkStatsResponse, NewLink,
         PaginatedLinkStatsResponse, StatQueryParams,
     },
+    oidc::KeycloakVerifier,
     store::LinkStore,
 };
 
@@ -39,6 +40,7 @@ pub struct AppState<R> {
     access_cache: AccessCache,
     access_buffer: AccessBuffer,
     metrics: Arc<AppMetrics>,
+    keycloak: Option<KeycloakVerifier>,
 }
 
 impl<R> AppState<R>
@@ -46,6 +48,19 @@ where
     R: LinkStore,
 {
     pub fn new(config: Arc<AppConfig>, store: R) -> Self {
+        let keycloak = config.keycloak.clone().map(KeycloakVerifier::new);
+        Self::build(config, store, keycloak)
+    }
+
+    pub fn with_keycloak_verifier(
+        config: Arc<AppConfig>,
+        store: R,
+        verifier: KeycloakVerifier,
+    ) -> Self {
+        Self::build(config, store, Some(verifier))
+    }
+
+    fn build(config: Arc<AppConfig>, store: R, keycloak: Option<KeycloakVerifier>) -> Self {
         let hash_generator = HashGenerator::new(config.hash_length);
         let access_cache = AccessCache::new(config.access_cache_size);
         let access_buffer = AccessBuffer::new();
@@ -58,6 +73,7 @@ where
             access_cache,
             access_buffer,
             metrics,
+            keycloak,
         }
     }
 
@@ -76,6 +92,62 @@ where
     pub fn access_buffer(&self) -> &AccessBuffer {
         &self.access_buffer
     }
+
+    pub fn keycloak(&self) -> Option<&KeycloakVerifier> {
+        self.keycloak.as_ref()
+    }
+
+    pub(crate) async fn create_short_link(
+        &self,
+        new_link: &NewLink,
+    ) -> Result<LinkDocument, AppError> {
+        let now = DateTime::now();
+        for _ in 0..MAX_HASH_GENERATION_ATTEMPTS {
+            let hash = self.hash_generator.generate();
+            match self.store.insert_link(&hash, new_link, now).await {
+                Ok(document) => {
+                    self.metrics
+                        .links_created_total
+                        .fetch_add(1, Ordering::Relaxed);
+                    return Ok(document);
+                }
+                Err(AppError::HashAlreadyExists) => {}
+                Err(error) => return Err(error),
+            }
+        }
+
+        Err(AppError::HashCollisionExhausted)
+    }
+
+    pub(crate) async fn delete_short_link(&self, hash: &str) -> Result<(), AppError> {
+        self.access_buffer.discard(hash);
+        self.access_cache.invalidate(hash);
+        let deleted = self.store.delete_link(hash).await?;
+        if deleted {
+            self.metrics
+                .links_deleted_total
+                .fetch_add(1, Ordering::Relaxed);
+            Ok(())
+        } else {
+            Err(AppError::NotFound)
+        }
+    }
+
+    pub(crate) async fn list_short_links(
+        &self,
+        limit: usize,
+        offset: u64,
+    ) -> Result<(Vec<LinkStatsResponse>, u64), AppError> {
+        self.access_buffer.flush(&self.store).await?;
+        let (documents, total) = self
+            .store
+            .list_links(DateTime::now(), limit, offset)
+            .await?;
+        Ok((
+            to_stats_responses(documents, &self.config.app_hostname),
+            total,
+        ))
+    }
 }
 
 /// Build the service router for the provided repository implementation.
@@ -83,7 +155,7 @@ pub fn app<R>(state: AppState<R>) -> Router
 where
     R: LinkStore,
 {
-    Router::new()
+    let router = Router::new()
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz::<R>))
         .route("/metrics", get(metrics_exposition::<R>))
@@ -92,13 +164,42 @@ where
         .route(
             "/{hash}",
             get(redirect_to_link::<R>).delete(delete_link::<R>),
-        )
+        );
+
+    let router = if let Some(cors) = build_cors_layer(&state.config.cors_allowed_origins) {
+        router.layer(cors)
+    } else {
+        router
+    };
+
+    router
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             track_request_metrics::<R>,
         ))
         .layer(TraceLayer::new_for_http())
         .with_state(state)
+}
+
+fn build_cors_layer(origins: &[String]) -> Option<CorsLayer> {
+    if origins.is_empty() {
+        return None;
+    }
+
+    let parsed = origins
+        .iter()
+        .filter_map(|origin| HeaderValue::from_str(origin).ok())
+        .collect::<Vec<_>>();
+    if parsed.is_empty() {
+        return None;
+    }
+
+    Some(
+        CorsLayer::new()
+            .allow_origin(parsed)
+            .allow_methods([Method::GET, Method::POST, Method::DELETE, Method::OPTIONS])
+            .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]),
+    )
 }
 
 async fn track_request_metrics<R>(
@@ -172,29 +273,13 @@ async fn create_link<R>(
 where
     R: LinkStore,
 {
-    authorize(&headers, &state.config.app_key)?;
+    authorize_request(&headers, &state.config.app_key, state.keycloak()).await?;
 
-    let now = DateTime::now();
-    let new_link = request.validate(now)?;
-
-    for _ in 0..MAX_HASH_GENERATION_ATTEMPTS {
-        let hash = state.hash_generator.generate();
-        match state.store.insert_link(&hash, &new_link, now).await {
-            Ok(document) => {
-                state
-                    .metrics
-                    .links_created_total
-                    .fetch_add(1, Ordering::Relaxed);
-                return Ok(Json(
-                    document.into_create_response(&state.config.app_hostname),
-                ));
-            }
-            Err(AppError::HashAlreadyExists) => {}
-            Err(error) => return Err(error),
-        }
-    }
-
-    Err(AppError::HashCollisionExhausted)
+    let new_link = request.validate(DateTime::now())?;
+    let document = state.create_short_link(&new_link).await?;
+    Ok(Json(
+        document.into_create_response(&state.config.app_hostname),
+    ))
 }
 
 async fn delete_link<R>(
@@ -205,20 +290,9 @@ async fn delete_link<R>(
 where
     R: LinkStore,
 {
-    authorize(&headers, &state.config.app_key)?;
-
-    state.access_buffer.discard(&hash);
-    state.access_cache.invalidate(&hash);
-    let deleted = state.store.delete_link(&hash).await?;
-    if deleted {
-        state
-            .metrics
-            .links_deleted_total
-            .fetch_add(1, Ordering::Relaxed);
-        Ok(StatusCode::NO_CONTENT)
-    } else {
-        Err(AppError::NotFound)
-    }
+    authorize_request(&headers, &state.config.app_key, state.keycloak()).await?;
+    state.delete_short_link(&hash).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn redirect_to_link<R>(
@@ -267,19 +341,14 @@ async fn list_links<R>(
 where
     R: LinkStore,
 {
-    authorize(&headers, &state.config.app_key)?;
-
-    state.access_buffer.flush(&state.store).await?;
+    authorize_request(&headers, &state.config.app_key, state.keycloak()).await?;
 
     let limit = params.normalized_limit();
     let offset = params.offset;
-    let (documents, total) = state
-        .store
-        .list_links(DateTime::now(), limit, offset)
-        .await?;
+    let (items, total) = state.list_short_links(limit, offset).await?;
 
     Ok(Json(PaginatedLinkStatsResponse {
-        items: to_stats_responses(documents, &state.config.app_hostname),
+        items,
         total,
         limit,
         offset,

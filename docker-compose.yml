@@ -7,17 +7,51 @@ services:
     volumes:
       - mongo-data:/data/db
 
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    restart: unless-stopped
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_HTTP_RELATIVE_PATH: /auth
+      KC_HOSTNAME: http://localhost:8080/auth
+      KC_PROXY_HEADERS: xforwarded
+      KC_HTTP_ENABLED: "true"
+    volumes:
+      - ./deploy/keycloak/rlnk-realm.json:/opt/keycloak/data/import/rlnk-realm.json:ro
+    expose:
+      - "8080"
+
+  admin:
+    build:
+      context: ./admin
+    restart: unless-stopped
+    environment:
+      RLNK_API_URL: ""
+      KEYCLOAK_URL: http://localhost:8080/auth
+      KEYCLOAK_REALM: rlnk
+      KEYCLOAK_CLIENT_ID: rlnk-admin
+      KEYCLOAK_REQUIRED_ROLE: rlnk-admin
+    expose:
+      - "80"
+
   app1:
     build:
       context: .
     restart: unless-stopped
     depends_on:
       - mongo
+      - keycloak
     env_file:
       - .env
     environment:
       MONGO_URI: mongodb://mongo:27017
       APP_BIND_ADDR: 0.0.0.0:8080
+      KEYCLOAK_ISSUER_URL: http://localhost:8080/auth/realms/rlnk
+      KEYCLOAK_JWKS_URL: http://keycloak:8080/auth/realms/rlnk/protocol/openid-connect/certs
+      KEYCLOAK_AUDIENCE: rlnk-admin
+      KEYCLOAK_REQUIRED_ROLE: rlnk-admin
     expose:
       - "8080"
 
@@ -27,11 +61,16 @@ services:
     restart: unless-stopped
     depends_on:
       - mongo
+      - keycloak
     env_file:
       - .env
     environment:
       MONGO_URI: mongodb://mongo:27017
       APP_BIND_ADDR: 0.0.0.0:8080
+      KEYCLOAK_ISSUER_URL: http://localhost:8080/auth/realms/rlnk
+      KEYCLOAK_JWKS_URL: http://keycloak:8080/auth/realms/rlnk/protocol/openid-connect/certs
+      KEYCLOAK_AUDIENCE: rlnk-admin
+      KEYCLOAK_REQUIRED_ROLE: rlnk-admin
     expose:
       - "8080"
 
@@ -41,6 +80,8 @@ services:
     depends_on:
       - app1
       - app2
+      - admin
+      - keycloak
     ports:
       - "8080:80"
     volumes:

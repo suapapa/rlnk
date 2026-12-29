@@ -10,6 +10,19 @@ const DEFAULT_COLLECTION: &str = "links";
 const DEFAULT_HASH_LENGTH: usize = 8;
 const DEFAULT_ACCESS_CACHE_SIZE: usize = 1024;
 const DEFAULT_ACCESS_STATS_FLUSH_INTERVAL_MS: u64 = 1_000;
+const DEFAULT_KEYCLOAK_JWKS_CACHE_TTL_SECS: u64 = 300;
+
+/// Keycloak OIDC JWT verification settings.
+///
+/// Present only when `KEYCLOAK_ISSUER_URL` is configured.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct KeycloakConfig {
+    pub issuer_url: String,
+    pub jwks_url: String,
+    pub audience: Option<String>,
+    pub required_role: Option<String>,
+    pub jwks_cache_ttl: Duration,
+}
 
 /// Runtime configuration loaded from environment variables.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -26,6 +39,8 @@ pub struct AppConfig {
     pub mongo_max_pool_size: Option<u32>,
     pub mongo_connect_timeout: Option<Duration>,
     pub mongo_server_selection_timeout: Option<Duration>,
+    pub keycloak: Option<KeycloakConfig>,
+    pub cors_allowed_origins: Vec<String>,
 }
 
 impl AppConfig {
@@ -84,6 +99,8 @@ impl AppConfig {
             )?),
             None => None,
         };
+        let keycloak = parse_keycloak_config(&vars)?;
+        let cors_allowed_origins = parse_cors_allowed_origins(&vars)?;
 
         Ok(Self {
             mongo_uri,
@@ -98,6 +115,8 @@ impl AppConfig {
             mongo_max_pool_size,
             mongo_connect_timeout,
             mongo_server_selection_timeout,
+            keycloak,
+            cors_allowed_origins,
         })
     }
 }
@@ -199,6 +218,91 @@ fn parse_positive_duration_ms(raw: &str, name: &'static str) -> Result<Duration,
     Ok(Duration::from_millis(u64::from(millis)))
 }
 
+fn optional_non_empty(vars: &HashMap<String, String>, name: &str) -> Option<String> {
+    vars.get(name)
+        .map(|value| value.trim())
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+}
+
+fn validate_http_url(raw: &str, name: &'static str) -> Result<String, ConfigError> {
+    let trimmed = raw.trim().trim_end_matches('/').to_owned();
+    let parsed = url::Url::parse(&trimmed).map_err(|source| ConfigError::InvalidEnvironment {
+        name,
+        reason: source.to_string(),
+    })?;
+
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err(ConfigError::InvalidEnvironment {
+            name,
+            reason: "must use http or https".to_owned(),
+        });
+    }
+
+    if parsed.host_str().is_none() {
+        return Err(ConfigError::InvalidEnvironment {
+            name,
+            reason: "must include a host".to_owned(),
+        });
+    }
+
+    if parsed.query().is_some() || parsed.fragment().is_some() {
+        return Err(ConfigError::InvalidEnvironment {
+            name,
+            reason: "must not include a query or fragment".to_owned(),
+        });
+    }
+
+    Ok(trimmed)
+}
+
+fn parse_keycloak_config(
+    vars: &HashMap<String, String>,
+) -> Result<Option<KeycloakConfig>, ConfigError> {
+    let Some(raw_issuer) = optional_non_empty(vars, "KEYCLOAK_ISSUER_URL") else {
+        return Ok(None);
+    };
+
+    let issuer_url = validate_http_url(&raw_issuer, "KEYCLOAK_ISSUER_URL")?;
+    let jwks_url = match optional_non_empty(vars, "KEYCLOAK_JWKS_URL") {
+        Some(raw) => validate_http_url(&raw, "KEYCLOAK_JWKS_URL")?,
+        None => format!("{issuer_url}/protocol/openid-connect/certs"),
+    };
+    let audience = optional_non_empty(vars, "KEYCLOAK_AUDIENCE");
+    let required_role = optional_non_empty(vars, "KEYCLOAK_REQUIRED_ROLE");
+    let jwks_cache_ttl = match optional_non_empty(vars, "KEYCLOAK_JWKS_CACHE_TTL_SECS") {
+        Some(raw) => Duration::from_secs(u64::from(parse_positive_u32(
+            &raw,
+            "KEYCLOAK_JWKS_CACHE_TTL_SECS",
+        )?)),
+        None => Duration::from_secs(DEFAULT_KEYCLOAK_JWKS_CACHE_TTL_SECS),
+    };
+
+    Ok(Some(KeycloakConfig {
+        issuer_url,
+        jwks_url,
+        audience,
+        required_role,
+        jwks_cache_ttl,
+    }))
+}
+
+fn parse_cors_allowed_origins(vars: &HashMap<String, String>) -> Result<Vec<String>, ConfigError> {
+    let Some(raw) = optional_non_empty(vars, "CORS_ALLOWED_ORIGINS") else {
+        return Ok(Vec::new());
+    };
+
+    let mut origins = Vec::new();
+    for entry in raw.split(',') {
+        let trimmed = entry.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        origins.push(validate_http_url(trimmed, "CORS_ALLOWED_ORIGINS")?);
+    }
+    Ok(origins)
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
@@ -228,6 +332,98 @@ mod tests {
         assert_eq!(config.mongo_max_pool_size, None);
         assert_eq!(config.mongo_connect_timeout, None);
         assert_eq!(config.mongo_server_selection_timeout, None);
+        assert_eq!(config.keycloak, None);
+        assert!(config.cors_allowed_origins.is_empty());
+    }
+
+    #[test]
+    fn from_pairs_should_load_keycloak_config_with_default_jwks_url() {
+        let config = AppConfig::from_pairs([
+            ("MONGO_URI", "mongodb://localhost:27017"),
+            ("APP_KEY", "secret"),
+            ("APP_HOSTNAME", "https://rlnk.test"),
+            ("KEYCLOAK_ISSUER_URL", "https://auth.rlnk.test/realms/rlnk/"),
+            ("KEYCLOAK_AUDIENCE", "rlnk-admin"),
+            ("KEYCLOAK_REQUIRED_ROLE", "rlnk-admin"),
+            ("KEYCLOAK_JWKS_CACHE_TTL_SECS", "60"),
+        ])
+        .expect("config should load");
+
+        let keycloak = config
+            .keycloak
+            .as_ref()
+            .expect("keycloak should be enabled");
+        assert_eq!(keycloak.issuer_url, "https://auth.rlnk.test/realms/rlnk");
+        assert_eq!(
+            keycloak.jwks_url,
+            "https://auth.rlnk.test/realms/rlnk/protocol/openid-connect/certs"
+        );
+        assert_eq!(keycloak.audience.as_deref(), Some("rlnk-admin"));
+        assert_eq!(keycloak.required_role.as_deref(), Some("rlnk-admin"));
+        assert_eq!(keycloak.jwks_cache_ttl, Duration::from_secs(60));
+    }
+
+    #[test]
+    fn from_pairs_should_accept_custom_jwks_url_and_cors_origins() {
+        let config = AppConfig::from_pairs([
+            ("MONGO_URI", "mongodb://localhost:27017"),
+            ("APP_KEY", "secret"),
+            ("APP_HOSTNAME", "https://rlnk.test"),
+            (
+                "KEYCLOAK_ISSUER_URL",
+                "http://localhost:8080/auth/realms/rlnk",
+            ),
+            (
+                "KEYCLOAK_JWKS_URL",
+                "http://keycloak:8080/auth/realms/rlnk/protocol/openid-connect/certs/",
+            ),
+            (
+                "CORS_ALLOWED_ORIGINS",
+                " http://localhost:5173/ , https://admin.rlnk.test ",
+            ),
+        ])
+        .expect("config should load");
+
+        let keycloak = config
+            .keycloak
+            .as_ref()
+            .expect("keycloak should be enabled");
+        assert_eq!(
+            keycloak.jwks_url,
+            "http://keycloak:8080/auth/realms/rlnk/protocol/openid-connect/certs"
+        );
+        assert_eq!(
+            config.cors_allowed_origins,
+            vec!["http://localhost:5173", "https://admin.rlnk.test"]
+        );
+    }
+
+    #[test]
+    fn from_pairs_should_reject_invalid_keycloak_issuer_and_cors_origin() {
+        let issuer_error = AppConfig::from_pairs([
+            ("MONGO_URI", "mongodb://localhost:27017"),
+            ("APP_KEY", "secret"),
+            ("APP_HOSTNAME", "https://rlnk.test"),
+            ("KEYCLOAK_ISSUER_URL", "ftp://auth.rlnk.test/realms/rlnk"),
+        ])
+        .expect_err("non-http issuer should fail");
+        assert_eq!(
+            issuer_error.to_string(),
+            "invalid environment variable KEYCLOAK_ISSUER_URL: must use http or https"
+        );
+
+        let cors_error = AppConfig::from_pairs([
+            ("MONGO_URI", "mongodb://localhost:27017"),
+            ("APP_KEY", "secret"),
+            ("APP_HOSTNAME", "https://rlnk.test"),
+            ("CORS_ALLOWED_ORIGINS", "not-a-url"),
+        ])
+        .expect_err("invalid CORS origin should fail");
+        assert!(
+            cors_error
+                .to_string()
+                .starts_with("invalid environment variable CORS_ALLOWED_ORIGINS:")
+        );
     }
 
     #[test]

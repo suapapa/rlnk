@@ -27,6 +27,12 @@ The application reads the following environment variables:
 - `MONGO_MAX_POOL_SIZE`: optional MongoDB client max pool size
 - `MONGO_CONNECT_TIMEOUT_MS`: optional MongoDB connect timeout in milliseconds
 - `MONGO_SERVER_SELECTION_TIMEOUT_MS`: optional MongoDB server selection timeout in milliseconds
+- `KEYCLOAK_ISSUER_URL`: optional Keycloak realm issuer URL enabling JWT verification alongside `APP_KEY`
+- `KEYCLOAK_JWKS_URL`: optional JWKS endpoint URL (defaults to `<KEYCLOAK_ISSUER_URL>/protocol/openid-connect/certs`)
+- `KEYCLOAK_AUDIENCE`: optional expected JWT `aud` claim
+- `KEYCLOAK_REQUIRED_ROLE`: optional realm/client role required for API access (returns `403 Forbidden` if missing)
+- `KEYCLOAK_JWKS_CACHE_TTL_SECS`: optional JWKS cache TTL in seconds, defaults to `300`
+- `CORS_ALLOWED_ORIGINS`: optional comma-separated list of allowed browser origins (for example `http://localhost:5173`)
 
 Redirect access counts are write-behind: `GET /{hash}` records hits in memory and flushes them on an interval (and before `GET /stat`). Stats may lag by up to one flush interval.
 
@@ -38,17 +44,29 @@ Start MongoDB locally and export environment variables:
 export MONGO_URI='mongodb://localhost:27017'
 export APP_KEY='dev-secret'
 export APP_HOSTNAME='http://localhost:8080'
+export KEYCLOAK_ISSUER_URL='http://localhost:8080/auth/realms/rlnk'
+export KEYCLOAK_AUDIENCE='rlnk-admin'
+export KEYCLOAK_REQUIRED_ROLE='rlnk-admin'
+export CORS_ALLOWED_ORIGINS='http://localhost:5173'
 cargo run
 ```
 
+Programmatic API calls continue to use `Authorization: Bearer <APP_KEY>`, and the standalone admin frontend (`admin/`) authenticates via Keycloak OIDC (PKCE) and sends Keycloak access tokens as Bearer JWTs.
+
 ## Docker Compose
 
-Create a local `.env` file from `.env.sample`, then start the stack (two app replicas behind nginx on port `8080`):
+Create a local `.env` file from `.env.sample`, then start the full stack (MongoDB, two `rlnk` replicas, Keycloak with auto-imported `rlnk` realm, standalone `admin` SPA, and nginx on port `8080`):
 
 ```sh
 cp .env.sample .env
 docker compose up --build
 ```
+
+- Admin UI: `http://localhost:8080/admin/`
+- Keycloak console: `http://localhost:8080/auth/`
+- Dev realm login (from `deploy/keycloak/rlnk-realm.json`): username `admin`, password `admin` (role `rlnk-admin`)
+
+> For production, replace the development Keycloak realm, admin password, and `start-dev` command with a hardened HTTPS Keycloak deployment.
 
 ## Load test
 
@@ -57,6 +75,20 @@ With the stack running, measure redirect throughput (install [oha](https://githu
 ```sh
 APP_KEY='change-me' ./scripts/loadtest.sh
 ```
+
+## Admin Frontend (`admin/`)
+
+The admin web console lives in `admin/` as a standalone React + Vite + TypeScript + Tailwind CSS app using `oidc-client-ts` (Authorization Code + PKCE S256).
+
+Local development against a running backend and Keycloak:
+
+```sh
+cp admin/.env.sample admin/.env.local
+pnpm --dir admin install
+pnpm --dir admin dev
+```
+
+Open `http://localhost:5173/admin/`. At runtime in Docker, `admin/docker-entrypoint.sh` injects `RLNK_API_URL`, `KEYCLOAK_URL`, `KEYCLOAK_REALM`, `KEYCLOAK_CLIENT_ID`, and `KEYCLOAK_REQUIRED_ROLE` into `/config.js` so a single image works across environments.
 
 ## API
 

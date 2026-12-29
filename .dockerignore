@@ -2,3 +2,5 @@ target
 .git
 .env
 .DS_Store
+admin
+design-system

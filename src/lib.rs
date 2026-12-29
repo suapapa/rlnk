@@ -9,4 +9,5 @@ pub mod hash;
 pub mod http;
 pub mod metrics;
 pub mod model;
+pub mod oidc;
 pub mod store;

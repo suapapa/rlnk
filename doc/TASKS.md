@@ -128,4 +128,20 @@
 - [x] T17-02 Compose 다중 앱 + 로드밸런서, 부하 테스트 스크립트. Owner: cursor-agent; Files: `docker-compose.yml`, `deploy/nginx.conf`, `scripts/loadtest.sh`, `.env.sample`, `README.md`; Note: app1/app2 + nginx least_conn
 - [x] T17-03 PLANNING/WORK_PLAN 반영 및 품질 검증. Owner: cursor-agent; Files: `doc/PLANNING.md`, `doc/WORK_PLAN.md`, `doc/TASKS.md`; Note: `cargo fmt`, `cargo clippy --all-targets --all-features --locked -- -D warnings`, `cargo test --all-features --locked`, `cargo build --release --locked` 통과
 
+## 18. Web admin UI (password login + session)
+
+- [x] T18-01 admin UI 요구사항·전략 문서화. Owner: composer-admin; Files: `doc/PLANNING.md`, `doc/WORK_PLAN.md`, `doc/TASKS.md`
+- [x] T18-02 admin 설정(`ADMIN_PASSWORD`, `SESSION_SECRET`, `ADMIN_SESSION_TTL_HOURS`) 로딩. Owner: composer-admin; Files: `src/config.rs`, `.env.sample`
+- [x] T18-03 서명 세션 쿠키와 AuthMethod/AuthBackend 스캐폴딩. Owner: composer-admin; Files: `src/session.rs`, `src/lib.rs`
+- [x] T18-04 admin HTML UI와 로그인/대시보드/생성/삭제 라우트. Owner: composer-admin; Files: `src/admin.rs`, `src/http.rs`, `src/error.rs`
+- [x] T18-05 admin 통합 테스트와 README 갱신, 품질 검증. Owner: composer-admin; Files: `tests/api.rs`, `README.md`, `doc/TASKS.md`, `Cargo.toml`, `Cargo.lock`; Note: `cargo fmt`, `cargo clippy --all-targets --all-features --locked -- -D warnings`, `cargo test --all-features --locked` (31 unit + 16 integration), `cargo build --release --locked` 통과. Admin UI: set `ADMIN_PASSWORD` + `SESSION_SECRET`, open `/admin/login`.
+
+## 19. Standalone Admin Frontend & Keycloak OIDC
+
+- [x] T19-01 `ui-ux-pro-max` 디자인 시스템 저장 및 프로젝트 문서(PLANNING/WORK_PLAN/TASKS) 갱신. Owner: antigravity; Files: `design-system/rlnk-admin/MASTER.md`, `doc/PLANNING.md`, `doc/WORK_PLAN.md`, `doc/TASKS.md`; Note: `design-system/rlnk-admin/MASTER.md` 생성 완료
+- [x] T19-02 내장 `/admin` (`src/admin.rs`, `src/session.rs`) 제거 및 Keycloak 설정/오류 모델 추가. Owner: antigravity; Files: `Cargo.toml`, `src/lib.rs`, `src/error.rs`, `src/config.rs`; Note: `src/admin.rs`/`src/session.rs` 삭제, `KeycloakConfig`/`CORS_ALLOWED_ORIGINS`/`AppError::Forbidden` 추가
+- [x] T19-03 `src/oidc.rs` JWKS JWT 검증기 구현 및 `auth`/`http` 연동(CORS 포함). Owner: antigravity; Files: `src/oidc.rs`, `src/auth.rs`, `src/http.rs`; Note: `KeycloakVerifier`, `authorize_request`, `CorsLayer` 연동 완료
+- [x] T19-04 통합 테스트(`tests/api.rs`)를 Keycloak JWT/역할/CORS 검증으로 갱신. Owner: antigravity; Files: `tests/api.rs`; Note: 36 unit + 16 integration 테스트 전체 통과
+- [x] T19-05 별도 React + Vite + TypeScript + Tailwind CSS 어드민 앱(`admin/`) 구현 및 테스트. Owner: antigravity; Files: `admin/**`; Note: `pnpm --dir admin typecheck`, `pnpm --dir admin test` (3 files, 8 tests), `pnpm --dir admin build` 통과
+- [x] T19-06 Keycloak realm, Docker/nginx/Compose 통합, README/환경 샘플 갱신 및 전체 검증. Owner: antigravity; Files: `deploy/keycloak/rlnk-realm.json`, `deploy/nginx.conf`, `docker-compose.yml`, `.env.sample`, `.dockerignore`, `.gitignore`, `README.md`, `doc/TASKS.md`; Note: `cargo fmt --check`, `cargo clippy --all-targets --all-features --locked -- -D warnings`, `cargo test --all-features --locked` (36 unit + 16 integration), `cargo build --release --locked`, `docker compose config --quiet` 전체 통과
 

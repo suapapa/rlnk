@@ -29,4 +29,12 @@ Rust로 작성된 초소형 고성능 URL shortener 앱.
   - `ACCESS_STATS_FLUSH_INTERVAL_MS`는 접근 통계 write-behind flush 주기(밀리초)이며, 기본값은 `1000`이다.
   - `MONGO_MAX_POOL_SIZE`, `MONGO_CONNECT_TIMEOUT_MS`, `MONGO_SERVER_SELECTION_TIMEOUT_MS`는 선택적 MongoDB 클라이언트 튜닝 값이다.
 - 로컬 Compose는 앱 인스턴스 2개와 nginx 로드밸런서로 수평 확장을 지원한다.
+- 별도의 프론트엔드 Admin SPA (`admin/`, React + Vite + TypeScript + Tailwind CSS)로 링크 생성·통계·삭제 및 시스템 상태 모니터링을 브라우저에서 수행한다.
+  - 인증은 Keycloak OIDC (Authorization Code + PKCE S256)를 사용한다.
+  - Rust 백엔드는 기존 `Authorization: Bearer <APP_KEY>` 인증을 유지하면서, Keycloak이 발급한 JWT access token을 JWKS로 검증한다.
+  - `KEYCLOAK_ISSUER_URL`이 비어 있거나 없으면 Keycloak JWT 검증은 비활성화되고 `APP_KEY`만 허용한다.
+  - `KEYCLOAK_JWKS_URL`은 선택(미설정 시 `<issuer>/protocol/openid-connect/certs`), `KEYCLOAK_AUDIENCE`와 `KEYCLOAK_REQUIRED_ROLE`은 선택 클레임/역할 검증 값이다.
+  - `KEYCLOAK_JWKS_CACHE_TTL_SECS`는 JWKS 캐시 만료 시간(초, 기본값 `300`)이다.
+  - `CORS_ALLOWED_ORIGINS`는 분리된 프론트엔드 앱 등에서 허용할 origin 쉼표 구분 목록이다.
+  - 로컬 Docker Compose는 MongoDB, `app1`, `app2`, Keycloak(realm 자동 임포트), `admin` SPA, nginx 로드밸런서를 함께 구성한다.
 

@@ -32,6 +32,8 @@ pub enum BootstrapError {
 pub enum AppError {
     #[error("invalid authorization header")]
     Unauthorized,
+    #[error("insufficient permissions")]
+    Forbidden,
     #[error("resource not found")]
     NotFound,
     #[error("invalid URL: {0}")]
@@ -58,6 +60,7 @@ impl AppError {
     pub fn status_code(&self) -> StatusCode {
         match self {
             Self::Unauthorized => StatusCode::UNAUTHORIZED,
+            Self::Forbidden => StatusCode::FORBIDDEN,
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::InvalidUrl(_) | Self::UnsupportedUrlScheme(_) | Self::InvalidTtl(_) => {
                 StatusCode::BAD_REQUEST
@@ -71,6 +74,7 @@ impl AppError {
     fn error_code(&self) -> &'static str {
         match self {
             Self::Unauthorized => "unauthorized",
+            Self::Forbidden => "forbidden",
             Self::NotFound => "not_found",
             Self::InvalidUrl(_) => "invalid_url",
             Self::UnsupportedUrlScheme(_) => "unsupported_url_scheme",

@@ -9,7 +9,8 @@
 - 기본 모듈 구조를 다음처럼 잡는다.
   - `config`: 환경변수 로딩과 검증
   - `http`: 라우터, 핸들러, 요청/응답 DTO
-  - `auth`: `Authorization` 헤더 검증
+  - `auth`: `Authorization: Bearer` 검증 (API `APP_KEY` + Keycloak JWT)
+  - `oidc`: Keycloak JWKS 조회/캐시 및 RS/ES/PS/EdDSA JWT 검증
   - `store`: MongoDB 접근 추상화
   - `model`: 도메인 타입과 MongoDB 문서 타입
   - `error`: 애플리케이션 오류 타입과 HTTP 오류 변환
@@ -194,8 +195,36 @@
 
 ## 16. 미정 사항
 
-
 - TTL 입력은 duration 문자열로 확정했다.
 - `GET /stat`는 같은 `APP_KEY` 기반 인증을 적용하기로 확정했다.
 - 만료된 링크 조회는 `404 Not Found`로 확정했다.
 - 생성 요청에서 사용자 지정 hash는 허용하지 않기로 확정했다.
+
+## 18. Standalone Admin Frontend & Keycloak OIDC
+
+### 목표
+
+Rust 서버에 내장되어 있던 SSR `/admin` UI를 별도의 React + Vite + TypeScript + Tailwind CSS SPA (`admin/`)로 분리하고, 관리자 인증을 Keycloak OIDC (Authorization Code + PKCE)와 백엔드 JWKS JWT 검증으로 전환한다.
+
+### 백엔드 모듈
+
+- `src/admin.rs`, `src/session.rs`를 제거한다.
+- `oidc`: `KeycloakVerifier`로 JWKS 캐싱(TTL 및 `kid` 미스 시 rate-limited 강제 갱신), 비대칭 알고리즘 강제, `iss`/`exp`/선택 `aud`/선택 역할(`realm_access` + `resource_access`) 검증을 수행한다.
+- `auth`: `APP_KEY` 상수시간 비교를 유지하고, 불일치 시 `KeycloakVerifier`가 활성화된 경우 JWT 검증으로 폴백한다.
+- `http`: `CORS_ALLOWED_ORIGINS`가 설정되면 `tower-http` `CorsLayer`를 적용한다.
+
+### 환경변수
+
+- `KEYCLOAK_ISSUER_URL` (선택): Keycloak realm issuer URL. 설정되면 JWT 검증 활성화.
+- `KEYCLOAK_JWKS_URL` (선택): JWKS 엔드포인트 URL. 기본값 `<KEYCLOAK_ISSUER_URL>/protocol/openid-connect/certs`.
+- `KEYCLOAK_AUDIENCE` (선택): 기대 `aud` 클레임.
+- `KEYCLOAK_REQUIRED_ROLE` (선택): 요구 역할명(예: `rlnk-admin`). 미보유 시 `403 Forbidden`.
+- `KEYCLOAK_JWKS_CACHE_TTL_SECS` (선택, 기본 `300`): JWKS 캐시 TTL(초).
+- `CORS_ALLOWED_ORIGINS` (선택): 쉼표 구분 허용 origin 목록.
+
+### 프론트엔드 (`admin/`)
+
+- React 19 + Vite + TypeScript + Tailwind CSS v4 + `oidc-client-ts` + `@phosphor-icons/react`.
+- 런타임 설정(`public/config.js`의 `window.__RLNK_CONFIG__`)과 `VITE_*` 폴백으로 단일 빌드 이미지를 여러 환경에서 재사용한다.
+- `ui-ux-pro-max` 디자인 시스템과 기존 `DESIGN.md`/`PRODUCT.md`를 조화시킨 다크/라이트 터미널 콘솔 스타일, KO/EN 전환, 링크 목록/검색/필터/정렬/페이지네이션/상세 드로어/생성 모달/삭제 확인 다이얼로그/시스템 메트릭 화면을 제공한다.
+- `docker-compose.yml`에서 Keycloak(`deploy/keycloak/rlnk-realm.json` 자동 임포트)과 `admin` 컨테이너를 함께 기동하고, `deploy/nginx.conf`에서 `/admin/`와 `/auth/`를 프록시한다.

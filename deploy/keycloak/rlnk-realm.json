@@ -1,0 +1,68 @@
+{
+  "realm": "rlnk",
+  "enabled": true,
+  "sslRequired": "none",
+  "roles": {
+    "realm": [
+      {
+        "name": "rlnk-admin",
+        "description": "Administrator access to rlnk link management API and UI"
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "rlnk-admin",
+      "name": "rlnk Admin Console",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      },
+      "redirectUris": [
+        "http://localhost:8080/admin/*",
+        "http://localhost:5173/admin/*"
+      ],
+      "webOrigins": [
+        "http://localhost:8080",
+        "http://localhost:5173"
+      ],
+      "protocolMappers": [
+        {
+          "name": "rlnk-admin-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "rlnk-admin",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "admin",
+      "enabled": true,
+      "email": "admin@rlnk.local",
+      "emailVerified": true,
+      "firstName": "rlnk",
+      "lastName": "Admin",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "admin",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "rlnk-admin"
+      ]
+    }
+  ]
+}
