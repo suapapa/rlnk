@@ -57,3 +57,16 @@ cargo build --release --locked
 - 구현 전략 변경은 `doc/WORK_PLAN.md`에 반영한다.
 - 실제 진행 상태는 `doc/TASKS.md`에 반영한다.
 - 에이전트 협업 규칙 변경은 이 파일에 반영한다.
+
+## 버전업 및 태그 절차
+
+버전업을 요청받으면 다음 순서를 따른다.
+
+1. `git tag --sort=-v:refname`으로 **마지막 태그 버전**(`vX.Y.Z`)을 확인한다. `Cargo.toml` 버전이 태그와 다를 수 있으므로 반드시 마지막 태그를 기준으로 올린다.
+2. 마지막 태그 이후 변경 내용에 맞춰 SemVer 다음 버전(`patch`/`minor`/`major`)을 결정한다. 사용자가 특정 버전을 지정한 경우 그 버전을 따른다.
+3. `Cargo.toml`의 `[package].version`을 `X.Y.Z`(`v` 제외)로 수정하고, `--locked` 빌드가 통과하도록 `Cargo.lock`도 함께 갱신한다.
+4. `Cargo.toml`(및 갱신된 `Cargo.lock`)을 커밋한다.
+5. 해당 커밋에 annotated 태그를 생성한다. 태그 메시지는 기존 관례를 따른다.
+   ```sh
+   git tag -a vX.Y.Z -m "Release of vX.Y.Z"
+   ```
